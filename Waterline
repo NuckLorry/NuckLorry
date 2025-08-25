@@ -1,0 +1,158 @@
+import matplotlib.pyplot as plt
+import matplotlib.patches as patches
+from mpl_toolkits.mplot3d import Axes3D
+import matplotlib.animation as animation
+import numpy as np
+import math
+
+WATER_DENSITY = 1000  # kg/m³ for fresh water, use 1025 for sea water
+GRAVITY = 9.81        # m/s²
+
+class Component:
+    def __init__(self, name, mass, x, y, z, dx=1.0, dy=1.0, dz=1.0):
+        self.name = name
+        self.mass = mass
+        self.x = x
+        self.y = y
+        self.z = z
+        self.dx = dx
+        self.dy = dy
+        self.dz = dz
+
+class Section:
+    def __init__(self, name, x_start, x_end, y_start, y_end):
+        self.name = name
+        self.x_start = x_start
+        self.x_end = x_end
+        self.y_start = y_start
+        self.y_end = y_end
+        self.area = (x_end - x_start) * (y_end - y_start)
+        self.mass_load = 0.0
+
+    def contains(self, x, y):
+        return self.x_start <= x < self.x_end and self.y_start <= y < self.y_end
+
+class IrregularFloatingHouse:
+    def __init__(self, components, sections):
+        self.components = components
+        self.sections = sections
+        self.total_mass = sum(c.mass for c in components)
+        self.com = self.calculate_center_of_mass()
+        self.assign_mass_to_sections()
+
+    def calculate_center_of_mass(self):
+        total_mass = self.total_mass
+        x = sum(c.mass * c.x for c in self.components) / total_mass
+        y = sum(c.mass * c.y for c in self.components) / total_mass
+        z = sum(c.mass * c.z for c in self.components) / total_mass
+        return (x, y, z)
+
+    def assign_mass_to_sections(self):
+        for section in self.sections:
+            section.mass_load = 0.0
+        for comp in self.components:
+            for section in self.sections:
+                if section.contains(comp.x, comp.y):
+                    section.mass_load += comp.mass
+                    break
+
+    def calculate_waterline_draft(self, water_density=1000):
+        total_area = sum(s.area for s in self.sections)
+        displaced_volume = self.total_mass / water_density
+        draft = displaced_volume / total_area
+        return draft
+
+    def calculate_tilt_angle(self):
+        house_width = 2.5
+        com_x, com_y, _ = self.com
+        offset = abs(com_y - house_width / 2)
+        max_safe_angle = math.degrees(math.atan(0.5))  # ~26.57 degrees
+        angle = math.degrees(math.atan(2 * offset / house_width))
+        return min(angle, max_safe_angle)
+
+    def print_diagnostics(self):
+        draft = self.calculate_waterline_draft()
+        com = self.calculate_center_of_mass()
+        angle = self.calculate_tilt_angle()
+
+        print("--- FLOATATION DIAGNOSTICS ---")
+        print(f"Total mass: {self.total_mass:.2f} kg")
+        print(f"Waterline draft: {draft:.3f} m")
+        print(f"Center of Mass (x, y, z): ({com[0]:.2f}, {com[1]:.2f}, {com[2]:.2f})")
+        print(f"Tilt angle from center offset: {angle:.2f} degrees")
+        print("Max safe angle (before risk of tipping): ~26.57 degrees")
+        print(f"Required pontoon area: {self.total_mass / 1000:.3f} m³ displacement")
+        print("Pontoon volume provided (6m x 2.5m): 15.000 m² deck area")
+        print("Suggested freeboard (extra height above waterline): ~0.2 m")
+
+    def animate_tilt(self, shifting_mass=300, steps=30):
+        fig = plt.figure(figsize=(10, 8))
+        ax = fig.add_subplot(111, projection='3d')
+
+        house_length = 6
+        house_width = 2.5
+        house_height = 3
+        pontoon_height = 0.5
+
+        static_components = [c for c in self.components if c.name != "Cargo"]
+
+        def update(frame):
+            ax.clear()
+            cargo_x = 3
+            cargo_y = 0.25 + frame / steps * 2
+            cargo = Component("Cargo", shifting_mass, cargo_x, cargo_y, 0.5, 1, 1, 1)
+            all_components = static_components + [cargo]
+            temp_house = IrregularFloatingHouse(all_components, sections)
+            draft = temp_house.calculate_waterline_draft()
+            angle = temp_house.calculate_tilt_angle()
+
+            tilt = math.radians(angle)
+            cos_tilt, sin_tilt = math.cos(tilt), math.sin(tilt)
+
+            def rotate_y(z, y):
+                z0 = z * cos_tilt - y * sin_tilt
+                y0 = z * sin_tilt + y * cos_tilt
+                return z0, y0
+
+            base_z, base_y = rotate_y(0, 0)
+            ax.bar3d(0, 0, base_z, house_length, house_width, pontoon_height, color='dimgray', alpha=0.1, edgecolor='k')
+
+            for comp in all_components:
+                box_z, box_y = rotate_y(pontoon_height, comp.y - comp.dy / 2)
+                ax.bar3d(comp.x - comp.dx / 2, box_y, box_z, comp.dx, comp.dy, comp.dz,
+                         color='dimgray' if comp.name != "Cargo" else 'orange', alpha=0.5, edgecolor='k')
+
+            wl_z, wl_y = rotate_y(draft, 0)
+            ax.plot([0, house_length], [0, 0], [wl_z, wl_z], color='deepskyblue', linewidth=2)
+            ax.plot([0, house_length], [house_width, house_width], [wl_z, wl_z], color='deepskyblue', linewidth=2)
+            ax.plot([0, 0], [0, house_width], [wl_z, wl_z], color='deepskyblue', linewidth=2)
+            ax.plot([house_length, house_length], [0, house_width], [wl_z, wl_z], color='deepskyblue', linewidth=2)
+
+            ax.set_title(f"Tilt Simulation: Frame {frame+1}, Angle ~ {angle:.2f}°")
+            ax.set_xlim(0, 6)
+            ax.set_ylim(0, 6)
+            ax.set_zlim(0, 6)
+            ax.set_xlabel("X (m)")
+            ax.set_ylabel("Y (m)")
+            ax.set_zlabel("Z (m)")
+            ax.view_init(elev=20, azim=135)
+
+        ani = animation.FuncAnimation(fig, update, frames=steps, repeat=False)
+        plt.tight_layout()
+        plt.show()
+
+if __name__ == "__main__":
+    components = [
+        Component("Tiny House", 3200, 3, 1.25, 1.5, 6, 2.5, 3),
+        Component("Cargo", 300, 3, 0.25, 0.5, 1, 1, 1),
+    ]
+
+    sections = [
+        Section("Left", 0, 2, 0, 2.5),
+        Section("Center", 2, 4, 0, 2.5),
+        Section("Right", 4, 6, 0, 2.5),
+    ]
+
+    house = IrregularFloatingHouse(components, sections)
+    house.print_diagnostics()
+    house.animate_tilt()

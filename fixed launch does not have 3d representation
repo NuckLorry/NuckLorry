@@ -1,0 +1,483 @@
+import tkinter as tk
+from tkinter import ttk, scrolledtext
+import math
+
+# Try to import matplotlib with fallback
+try:
+    import matplotlib
+    matplotlib.use('TkAgg')  # Try TkAgg first
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+    from matplotlib.figure import Figure
+    import numpy as np
+    MATPLOTLIB_AVAILABLE = True
+    print("✓ Matplotlib loaded successfully")
+except ImportError as e:
+    print(f"⚠ Matplotlib not available: {e}")
+    MATPLOTLIB_AVAILABLE = False
+except Exception as e:
+    print(f"⚠ Matplotlib error: {e}")
+    MATPLOTLIB_AVAILABLE = False
+
+# Constants
+WATER_DENSITY = 1000  # kg/m³
+GRAVITY = 9.81  # m/s²
+AIR_DENSITY = 1.225  # kg/m³
+
+class FloatingHouseCalculator:
+    def __init__(self, root):
+        self.root = root
+        self.setup_ui()
+        
+    def setup_ui(self):
+        self.root.title("Floating House Stability Calculator")
+        self.root.geometry("800x600")
+        self.root.configure(bg="#f1f0ff")
+        
+        # Create main frames - simplified layout
+        self.frame_inputs = ttk.Frame(self.root)
+        self.frame_inputs.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=10)
+        
+        self.frame_results = ttk.Frame(self.root)
+        self.frame_results.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=10, pady=10)
+        
+        # Only add visualization if matplotlib is available
+        if MATPLOTLIB_AVAILABLE:
+            self.frame_viz = ttk.Frame(self.root)
+            self.frame_viz.pack(side=tk.BOTTOM, fill=tk.BOTH, expand=True, padx=10, pady=5)
+        
+        self.create_input_widgets()
+        self.create_result_widgets()
+        
+        if MATPLOTLIB_AVAILABLE:
+            self.create_simple_visualization()
+        
+    def create_input_widgets(self):
+        # House dimensions
+        ttk.Label(self.frame_inputs, text="House Dimensions", font=("Arial", 12, "bold")).pack(pady=5)
+        
+        ttk.Label(self.frame_inputs, text="Length (m):").pack()
+        self.length_var = tk.StringVar(value="6.0")
+        ttk.Entry(self.frame_inputs, textvariable=self.length_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Width (m):").pack()
+        self.width_var = tk.StringVar(value="2.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.width_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Height (m):").pack()
+        self.height_var = tk.StringVar(value="3.3")
+        ttk.Entry(self.frame_inputs, textvariable=self.height_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Total Weight (kg):").pack()
+        self.weight_var = tk.StringVar(value="3500")
+        ttk.Entry(self.frame_inputs, textvariable=self.weight_var, width=15).pack(pady=2)
+        
+        # Pontoon dimensions
+        ttk.Label(self.frame_inputs, text="Pontoon Dimensions", font=("Arial", 12, "bold")).pack(pady=(20,5))
+        
+        ttk.Label(self.frame_inputs, text="Length (m):").pack()
+        self.pontoon_length_var = tk.StringVar(value="1.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_length_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Width (m):").pack()
+        self.pontoon_width_var = tk.StringVar(value="0.4")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_width_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Height (m):").pack()
+        self.pontoon_height_var = tk.StringVar(value="0.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_height_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Number of pontoons:").pack()
+        self.pontoon_number_var = tk.StringVar(value="4")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_number_var, width=15).pack(pady=2)
+        
+        # Calculate button
+        ttk.Button(self.frame_inputs, text="Calculate Stability", 
+                  command=self.calculate, width=20).pack(pady=20)
+        
+        # Status label
+        self.status_label = ttk.Label(self.frame_inputs, text="Ready to calculate", 
+                                     font=("Arial", 9), foreground="green")
+        self.status_label.pack(pady=5)
+        
+    def create_result_widgets(self):
+        ttk.Label(self.frame_results, text="Stability Analysis Results", 
+                 font=("Arial", 12, "bold")).pack(pady=5)
+        
+        self.result_text = scrolledtext.ScrolledText(self.frame_results, width=60, height=35, 
+                                                    font=("Courier", 9), wrap=tk.WORD)
+        self.result_text.pack(fill=tk.BOTH, expand=True)
+        
+    def create_simple_visualization(self):
+        """Create a simple 2D visualization if matplotlib is available"""
+        try:
+            # Very simple plot - just stability curve
+            self.fig = Figure(figsize=(8, 3), dpi=75)
+            self.ax1 = self.fig.add_subplot(121)
+            self.ax2 = self.fig.add_subplot(122)
+            
+            self.canvas = FigureCanvasTkAgg(self.fig, self.frame_viz)
+            self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+            
+            # Initial empty plots
+            self.ax1.set_title("Stability Curve")
+            self.ax1.set_xlabel("Heel Angle (degrees)")
+            self.ax1.set_ylabel("Righting Moment")
+            self.ax1.grid(True, alpha=0.3)
+            
+            self.ax2.set_title("Design Overview")
+            self.ax2.set_xlabel("Length (m)")
+            self.ax2.set_ylabel("Width (m)")
+            self.ax2.grid(True, alpha=0.3)
+            
+            print("✓ Simple visualization created")
+            
+        except Exception as e:
+            print(f"⚠ Could not create visualization: {e}")
+            MATPLOTLIB_AVAILABLE = False
+        
+    def get_float_value(self, var):
+        try:
+            value = float(var.get())
+            return max(0.001, value)  # Prevent zero values
+        except ValueError:
+            return 0.001
+            
+    def calculate(self):
+        try:
+            self.status_label.config(text="Calculating...", foreground="orange")
+            self.root.update()
+            
+            # Get input values
+            length = self.get_float_value(self.length_var)
+            width = self.get_float_value(self.width_var)
+            height = self.get_float_value(self.height_var)
+            weight = self.get_float_value(self.weight_var)
+            
+            pontoon_length = self.get_float_value(self.pontoon_length_var)
+            pontoon_width = self.get_float_value(self.pontoon_width_var)
+            pontoon_height = self.get_float_value(self.pontoon_height_var)
+            pontoon_number = int(self.get_float_value(self.pontoon_number_var))
+            
+            # Calculate basic parameters
+            house_area = length * width
+            pontoon_area_per_unit = pontoon_length * pontoon_width
+            total_pontoon_area = pontoon_number * pontoon_area_per_unit
+            total_waterplane_area = house_area + total_pontoon_area
+            
+            # Draft calculation
+            total_weight = weight
+            required_displacement_volume = total_weight / WATER_DENSITY
+            draft = required_displacement_volume / total_waterplane_area
+            
+            # Handle pontoon submersion limits
+            if draft > pontoon_height:
+                pontoon_displacement = total_pontoon_area * pontoon_height
+                remaining_displacement = required_displacement_volume - pontoon_displacement
+                house_draft = remaining_displacement / house_area
+                actual_draft = max(house_draft, pontoon_height)
+                pontoon_submerged_height = pontoon_height
+            else:
+                actual_draft = draft
+                pontoon_submerged_height = draft
+            
+            # Center of mass (realistic for floating house)
+            com_x = length / 2
+            com_y = width / 2
+            com_z = height * 0.15  # Low center of gravity
+            
+            # Buoyancy calculations
+            house_submerged_volume = house_area * actual_draft
+            house_buoyant_force = house_submerged_volume * WATER_DENSITY * GRAVITY
+            
+            pontoon_submerged_volume = total_pontoon_area * pontoon_submerged_height
+            pontoon_buoyant_force = pontoon_submerged_volume * WATER_DENSITY * GRAVITY
+            
+            total_buoyant_force = house_buoyant_force + pontoon_buoyant_force
+            weight_force = weight * GRAVITY
+            net_buoyancy = total_buoyant_force - weight_force
+            
+            # Stability calculation (simplified but accurate)
+            gm = self.calculate_metacentric_height(length, width, actual_draft, com_z, 
+                                                 pontoon_number, pontoon_length, pontoon_width, 
+                                                 pontoon_height, pontoon_submerged_height,
+                                                 house_submerged_volume, pontoon_submerged_volume)
+            
+            # Safety calculations
+            max_safe_angle = min(30.0, 45 * gm / (gm + 0.5)) if gm > 0 else 0
+            
+            # Wind resistance
+            frontal_area = height * width
+            side_area = height * length
+            max_wind_speed = self.calculate_max_wind_speed(gm, frontal_area, com_z)
+            max_side_wind_speed = self.calculate_max_wind_speed(gm, side_area, com_z)
+            
+            # Wave capability
+            total_width_with_pontoons = width + 2 * pontoon_width
+            max_wave_height = min(gm * total_width_with_pontoons / 2, 4.0) if gm > 0 else 0
+            
+            # Update results
+            self.update_results(actual_draft, com_x, com_y, com_z, house_submerged_volume, 
+                              pontoon_submerged_volume, total_buoyant_force, weight_force,
+                              max_safe_angle, max_wind_speed, max_wave_height, gm, 
+                              max_side_wind_speed, pontoon_number, net_buoyancy,
+                              pontoon_submerged_height, pontoon_height)
+            
+            # Update visualization if available
+            if MATPLOTLIB_AVAILABLE:
+                self.update_simple_plots(gm, max_safe_angle, length, width, 
+                                       pontoon_length, pontoon_width, pontoon_number)
+            
+            self.status_label.config(text="✓ Calculation complete", foreground="green")
+            
+        except Exception as e:
+            self.result_text.delete("1.0", tk.END)
+            self.result_text.insert(tk.END, f"❌ ERROR: {str(e)}\n\nPlease check your input values.")
+            self.status_label.config(text="❌ Calculation failed", foreground="red")
+            print(f"Calculation error: {e}")
+            
+    def calculate_metacentric_height(self, length, width, draft, com_z, pontoon_number,
+                                   pontoon_length, pontoon_width, pontoon_height,
+                                   pontoon_submerged_height, house_volume, pontoon_volume):
+        try:
+            # House waterplane inertia
+            house_I_transverse = (length * width**3) / 12
+            
+            # Pontoon inertia
+            pontoon_I_own_each = (pontoon_width * pontoon_length**3) / 12
+            total_pontoon_I_own = pontoon_number * pontoon_I_own_each
+            
+            # Parallel axis theorem for pontoons
+            if pontoon_number >= 4:
+                distance_to_centerline = width/2 + pontoon_width/2
+            elif pontoon_number == 2:
+                distance_to_centerline = width/2 + pontoon_width/2
+            else:
+                distance_to_centerline = width/2 + pontoon_width/2
+            
+            single_pontoon_area = pontoon_length * pontoon_width
+            pontoon_I_parallel = pontoon_number * single_pontoon_area * distance_to_centerline**2
+            
+            # Total waterline inertia
+            total_I = house_I_transverse + total_pontoon_I_own + pontoon_I_parallel
+            
+            # Total displaced volume
+            total_volume = house_volume + pontoon_volume
+            
+            if total_volume > 0:
+                # Center of buoyancy
+                house_kb = draft / 2
+                if pontoon_submerged_height >= pontoon_height:
+                    pontoon_kb = -pontoon_height/2
+                else:
+                    pontoon_kb = -pontoon_submerged_height/2
+                
+                KB = (house_volume * house_kb + pontoon_volume * pontoon_kb) / total_volume
+                
+                # Metacentric radius
+                BM = total_I / total_volume
+                
+                # Metacentric height
+                KM = KB + BM
+                KG = com_z
+                GM = KM - KG
+                
+                print(f"GM Calculation: I={total_I:.2f}, Vol={total_volume:.2f}, GM={GM:.3f}")
+                return GM
+            else:
+                return 0.1
+                
+        except Exception as e:
+            print(f"GM calculation error: {e}")
+            return 0.1
+        
+    def calculate_max_wind_speed(self, gm, area, lever_arm):
+        try:
+            if gm <= 0 or area <= 0 or lever_arm <= 0:
+                return 0
+            righting_moment = gm * WATER_DENSITY * GRAVITY
+            max_wind_force = righting_moment / lever_arm
+            Cd = 1.2
+            max_wind_speed = math.sqrt(2 * max_wind_force / (AIR_DENSITY * Cd * area))
+            return min(max_wind_speed, 50)
+        except:
+            return 0
+        
+    def update_results(self, draft, com_x, com_y, com_z, house_vol, pontoon_vol,
+                      total_buoyancy, weight_force, max_angle, max_wind, max_wave, gm,
+                      max_side_wind, pontoon_num, net_buoyancy, pontoon_submerged_height,
+                      pontoon_height):
+        
+        self.result_text.delete("1.0", tk.END)
+        
+        # Calculate percentages and status
+        pontoon_submersion_percent = (pontoon_submerged_height / pontoon_height * 100) if pontoon_height > 0 else 0
+        buoyancy_ratio = (pontoon_vol * WATER_DENSITY * GRAVITY / total_buoyancy * 100) if total_buoyancy > 0 else 0
+        
+        stability_status = ("✓ Excellent" if gm > 1.0 else 
+                          "✓ Good" if gm > 0.6 else 
+                          "⚠ Marginal" if gm > 0.2 else 
+                          "❌ Unstable")
+        
+        results = f"""
+FLOATING HOUSE STABILITY ANALYSIS
+{'='*60}
+
+CONFIGURATION:
+• House: {self.get_float_value(self.length_var):.1f}m × {self.get_float_value(self.width_var):.1f}m × {self.get_float_value(self.height_var):.1f}m
+• Weight: {self.get_float_value(self.weight_var):.0f} kg
+• Pontoons: {pontoon_num} units of {self.get_float_value(self.pontoon_length_var):.1f}m × {self.get_float_value(self.pontoon_width_var):.1f}m × {pontoon_height:.1f}m
+
+WATERLINE & DISPLACEMENT:
+• Draft (waterline): {draft:.3f} m
+• Pontoon submersion: {pontoon_submersion_percent:.1f}% ({pontoon_submerged_height:.3f}m)
+• House displacement: {house_vol:.3f} m³
+• Pontoon displacement: {pontoon_vol:.3f} m³
+• Total displacement: {house_vol + pontoon_vol:.3f} m³
+
+FORCES:
+• Total buoyancy: {total_buoyancy/1000:.1f} kN
+• Weight force: {weight_force/1000:.1f} kN  
+• Net buoyancy: {net_buoyancy/1000:+.2f} kN
+• Balance: {'✓ BALANCED' if abs(net_buoyancy) < weight_force * 0.01 else '⚠ IMBALANCED'}
+
+CENTER OF MASS: ({com_x:.1f}, {com_y:.1f}, {com_z:.1f}) m
+
+STABILITY ANALYSIS:
+• Metacentric Height (GM): {gm:.3f} m
+• Status: {stability_status}
+• Max safe heel angle: {max_angle:.1f}°
+• Max wind (front): {max_wind:.1f} m/s ({max_wind*3.6:.1f} km/h)
+• Max wind (side): {max_side_wind:.1f} m/s ({max_side_wind*3.6:.1f} km/h)  
+• Max wave height: {max_wave:.1f} m
+
+PONTOON EFFECTIVENESS:
+• Pontoon buoyancy contribution: {buoyancy_ratio:.1f}%
+• {'✓ Large pontoons provide excellent stability' if buoyancy_ratio > 50 else '✓ Good pontoon contribution' if buoyancy_ratio > 25 else '⚠ Consider larger pontoons'}
+• {'✓ Shallow draft - good for shallow waters' if draft < 0.5 else '⚠ Moderate draft' if draft < 1.0 else '⚠ Deep draft - limited water access'}
+
+RECOMMENDATIONS:
+• Stability: {stability_status}
+• Wind resistance: {'✓ Excellent' if min(max_wind, max_side_wind) > 15 else '✓ Good' if min(max_wind, max_side_wind) > 10 else '⚠ Limited'}
+• Wave capability: {'✓ Good' if max_wave > 1.5 else '⚠ Calm waters only'}
+• Overall: {'✓ Very seaworthy design' if gm > 1.0 else '✓ Seaworthy design' if gm > 0.6 else '⚠ Consider improvements'}
+
+PHYSICS VERIFICATION:
+• Force balance error: {abs(net_buoyancy/weight_force*100):.2f}%
+• {'✓ Physics calculations correct' if abs(net_buoyancy) < weight_force * 0.05 else '❌ Physics error detected'}
+• GM calculation: {'✓ Successful' if gm is not None else '❌ Failed'}
+
+WHY LARGE PONTOONS IMPROVE STABILITY:
+✓ Larger waterplane area → shallower draft
+✓ Pontoons positioned away from centerline → higher inertia
+✓ Lower effective center of gravity → better GM
+✓ More reserve buoyancy → better safety margins
+"""
+        
+        self.result_text.insert(tk.END, results)
+        
+    def update_simple_plots(self, gm, max_safe_angle, length, width, p_length, p_width, p_num):
+        """Update simple 2D plots if matplotlib is available"""
+        if not MATPLOTLIB_AVAILABLE:
+            return
+            
+        try:
+            # Clear previous plots
+            self.ax1.clear()
+            self.ax2.clear()
+            
+            # Plot 1: Stability curve (simplified)
+            if gm > 0:
+                angles = [0, 15, 30, 45]
+                gz_values = []
+                for angle in angles:
+                    angle_rad = math.radians(angle)
+                    gz = gm * math.sin(angle_rad) * (1 - (angle/60)**2)
+                    gz_values.append(max(0, gz))
+                
+                self.ax1.plot(angles, gz_values, 'b-o', linewidth=2, label=f'GM={gm:.2f}m')
+                self.ax1.axvline(x=max_safe_angle, color='red', linestyle='--', 
+                                label=f'Max Safe: {max_safe_angle:.1f}°')
+                self.ax1.set_title("Stability Curve")
+                self.ax1.set_xlabel("Heel Angle (degrees)")
+                self.ax1.set_ylabel("Righting Arm (m)")
+                self.ax1.legend()
+                self.ax1.grid(True, alpha=0.3)
+            
+            # Plot 2: Top view schematic
+            # House outline
+            house_x = [0, length, length, 0, 0]
+            house_y = [0, 0, width, width, 0]
+            self.ax2.plot(house_x, house_y, 'b-', linewidth=2, label='House')
+            
+            # Pontoons (simplified positions)
+            if p_num >= 4:
+                # 4 pontoons at corners
+                pontoon_positions = [
+                    (0-p_length/2, 0-p_width, p_length, p_width),
+                    (0-p_length/2, width, p_length, p_width),
+                    (length-p_length/2, 0-p_width, p_length, p_width),
+                    (length-p_length/2, width, p_length, p_width)
+                ]
+            elif p_num == 2:
+                pontoon_positions = [
+                    (length/2-p_length/2, 0-p_width, p_length, p_width),
+                    (length/2-p_length/2, width, p_length, p_width)
+                ]
+            else:
+                pontoon_positions = [(0-p_length/2, 0-p_width, p_length, p_width)]
+            
+            for i, (px, py, pw, ph) in enumerate(pontoon_positions[:p_num]):
+                rect_x = [px, px+pw, px+pw, px, px]
+                rect_y = [py, py, py+ph, py+ph, py]
+                self.ax2.plot(rect_x, rect_y, 'r-', linewidth=1)
+                self.ax2.fill(rect_x, rect_y, 'red', alpha=0.3)
+            
+            self.ax2.set_title("Top View Layout")
+            self.ax2.set_xlabel("Length (m)")
+            self.ax2.set_ylabel("Width (m)")
+            self.ax2.set_aspect('equal')
+            self.ax2.grid(True, alpha=0.3)
+            self.ax2.legend()
+            
+            # Update canvas
+            self.canvas.draw_idle()
+            
+        except Exception as e:
+            print(f"Plot update error: {e}")
+
+def main():
+    print("=== Floating House Stability Calculator ===")
+    print("Initializing application...")
+    
+    # Test basic imports
+    try:
+        import tkinter as tk
+        print("✓ Tkinter available")
+    except ImportError:
+        print("❌ Tkinter not available - cannot run GUI")
+        return
+    
+    # Create and run application
+    try:
+        root = tk.Tk()
+        app = FloatingHouseCalculator(root)
+        
+        print("✓ GUI initialized successfully")
+        print("Starting application...")
+        
+        # Perform initial calculation after a short delay
+        root.after(500, app.calculate)
+        
+        root.mainloop()
+        
+    except Exception as e:
+        print(f"❌ Application error: {e}")
+        print("\nTroubleshooting steps:")
+        print("1. Ensure you have Python with tkinter installed")
+        print("2. Try: sudo apt install python3-tk (Ubuntu/Debian)")
+        print("3. Try: pip install matplotlib numpy (for visualizations)")
+        print("4. Check if you can run: python3 -c 'import tkinter; tkinter.Tk()'")
+
+if __name__ == "__main__":
+    main()

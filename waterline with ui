@@ -1,0 +1,609 @@
+import tkinter as tk
+from tkinter import ttk, scrolledtext
+import matplotlib
+matplotlib.use('TkAgg')
+import matplotlib.pyplot as plt
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from matplotlib.figure import Figure
+from mpl_toolkits.mplot3d import Axes3D
+import numpy as np
+import math
+
+# Constants
+WATER_DENSITY = 1000  # kg/m³
+GRAVITY = 9.81  # m/s²
+AIR_DENSITY = 1.225  # kg/m³
+
+class FloatingHouseCalculator:
+    def __init__(self, root):
+        self.root = root
+        self.setup_ui()
+        
+    def setup_ui(self):
+        self.root.title("Floating House Stability Calculator")
+        self.root.geometry("1200x800")
+        self.root.configure(bg="#f1f0ff")
+        
+        # Create main frames
+        self.frame_inputs = ttk.Frame(self.root)
+        self.frame_inputs.pack(side=tk.LEFT, fill=tk.Y, padx=10, pady=10)
+        
+        self.frame_3d = ttk.Frame(self.root)
+        self.frame_3d.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True, padx=10, pady=10)
+        
+        self.frame_results = ttk.Frame(self.root)
+        self.frame_results.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=5)
+        
+        self.frame_curves = ttk.Frame(self.root)
+        self.frame_curves.pack(side=tk.BOTTOM, fill=tk.BOTH, expand=True, padx=10, pady=5)
+        
+        self.create_input_widgets()
+        self.create_result_widgets()
+        self.create_visualization_widgets()
+        
+    def create_input_widgets(self):
+        # House dimensions
+        ttk.Label(self.frame_inputs, text="House Dimensions", font=("Helvetica", 12, "bold")).pack(pady=5)
+        
+        ttk.Label(self.frame_inputs, text="Length (m):").pack()
+        self.length_var = tk.StringVar(value="6.0")
+        ttk.Entry(self.frame_inputs, textvariable=self.length_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Width (m):").pack()
+        self.width_var = tk.StringVar(value="2.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.width_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Height (m):").pack()
+        self.height_var = tk.StringVar(value="3.3")
+        ttk.Entry(self.frame_inputs, textvariable=self.height_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Total Weight (kg):").pack()
+        self.weight_var = tk.StringVar(value="3500")
+        ttk.Entry(self.frame_inputs, textvariable=self.weight_var, width=15).pack(pady=2)
+        
+        # Pontoon dimensions
+        ttk.Label(self.frame_inputs, text="Pontoon Dimensions", font=("Helvetica", 12, "bold")).pack(pady=(20,5))
+        
+        ttk.Label(self.frame_inputs, text="Length (m):").pack()
+        self.pontoon_length_var = tk.StringVar(value="1.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_length_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Width (m):").pack()
+        self.pontoon_width_var = tk.StringVar(value="0.4")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_width_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Height (m):").pack()
+        self.pontoon_height_var = tk.StringVar(value="0.5")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_height_var, width=15).pack(pady=2)
+        
+        ttk.Label(self.frame_inputs, text="Pontoon number:").pack()  # Fixed typo
+        self.pontoon_number_var = tk.StringVar(value="4")
+        ttk.Entry(self.frame_inputs, textvariable=self.pontoon_number_var, width=15).pack(pady=2)
+        
+        # Calculate button
+        ttk.Button(self.frame_inputs, text="Calculate", command=self.calculate).pack(pady=20)
+        
+        # 3D View Controls
+        ttk.Label(self.frame_inputs, text="3D View Controls", font=("Helvetica", 12, "bold")).pack(pady=(20,5))
+        
+        # View control buttons
+        view_frame = ttk.Frame(self.frame_inputs)
+        view_frame.pack(pady=5)
+        
+        ttk.Button(view_frame, text="Reset View", command=self.reset_3d_view, width=12).pack(pady=2)
+        ttk.Button(view_frame, text="Top View", command=self.top_view, width=12).pack(pady=2)
+        ttk.Button(view_frame, text="Side View", command=self.side_view, width=12).pack(pady=2)
+        ttk.Button(view_frame, text="Front View", command=self.front_view, width=12).pack(pady=2)
+        
+        # Instructions
+        ttk.Label(self.frame_inputs, text="Mouse Controls:", font=("Helvetica", 10, "bold")).pack(pady=(10,2))
+        ttk.Label(self.frame_inputs, text="• Drag: Rotate", font=("Helvetica", 9)).pack()
+        ttk.Label(self.frame_inputs, text="• Scroll: Zoom", font=("Helvetica", 9)).pack()
+        ttk.Label(self.frame_inputs, text="• Toolbar: Pan/Zoom", font=("Helvetica", 9)).pack()
+        
+    def create_result_widgets(self):
+        ttk.Label(self.frame_results, text="Results", font=("Helvetica", 12, "bold")).pack()
+        self.result_text = scrolledtext.ScrolledText(self.frame_results, width=80, height=8, 
+                                                    font=("Helvetica", 10))
+        self.result_text.pack(fill=tk.BOTH, expand=True)
+        
+    def create_visualization_widgets(self):
+        # 3D visualization with interactive controls
+        self.fig_3d = Figure(figsize=(6, 5), dpi=100)
+        self.ax_3d = self.fig_3d.add_subplot(111, projection='3d')
+        self.canvas_3d = FigureCanvasTkAgg(self.fig_3d, self.frame_3d)
+        self.canvas_3d.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        
+        # Add toolbar for 3D interaction
+        from matplotlib.backends.backend_tkagg import NavigationToolbar2Tk
+        self.toolbar_3d = NavigationToolbar2Tk(self.canvas_3d, self.frame_3d)
+        self.toolbar_3d.update()
+        
+        # Enable mouse interaction for 3D plot
+        self.setup_3d_interaction()
+        
+        # Curves
+        self.fig_curves = Figure(figsize=(12, 4), dpi=100)
+        self.ax_gz = self.fig_curves.add_subplot(121)
+        self.ax_wave = self.fig_curves.add_subplot(122)
+        self.canvas_curves = FigureCanvasTkAgg(self.fig_curves, self.frame_curves)
+        self.canvas_curves.get_tk_widget().pack(fill=tk.BOTH, expand=True)
+        
+    def setup_3d_interaction(self):
+        """Setup interactive mouse controls for 3D plot"""
+        # Store initial view angles
+        self.elevation = 20
+        self.azimuth = -60
+        self.distance = 10
+        
+        # Mouse event handlers
+        self.canvas_3d.mpl_connect('button_press_event', self.on_3d_press)
+        self.canvas_3d.mpl_connect('button_release_event', self.on_3d_release)
+        self.canvas_3d.mpl_connect('motion_notify_event', self.on_3d_motion)
+        self.canvas_3d.mpl_connect('scroll_event', self.on_3d_scroll)
+        
+        # Mouse state tracking
+        self.mouse_pressed = False
+        self.last_mouse_x = 0
+        self.last_mouse_y = 0
+        
+    def on_3d_press(self, event):
+        """Handle mouse press for 3D interaction"""
+        if event.inaxes == self.ax_3d:
+            self.mouse_pressed = True
+            self.last_mouse_x = event.x
+            self.last_mouse_y = event.y
+            
+    def on_3d_release(self, event):
+        """Handle mouse release for 3D interaction"""
+        self.mouse_pressed = False
+        
+    def on_3d_motion(self, event):
+        """Handle mouse motion for 3D rotation"""
+        if self.mouse_pressed and event.inaxes == self.ax_3d:
+            # Calculate mouse movement
+            dx = event.x - self.last_mouse_x
+            dy = event.y - self.last_mouse_y
+            
+            # Update view angles based on mouse movement
+            self.azimuth += dx * 0.5  # Horizontal rotation
+            self.elevation += dy * 0.5  # Vertical rotation
+            
+            # Limit elevation to reasonable range
+            self.elevation = max(-90, min(90, self.elevation))
+            
+            # Update 3D view
+            self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+            self.canvas_3d.draw_idle()
+            
+            # Update mouse position
+            self.last_mouse_x = event.x
+            self.last_mouse_y = event.y
+            
+    def on_3d_scroll(self, event):
+        """Handle mouse scroll for 3D zoom"""
+        if event.inaxes == self.ax_3d:
+            # Zoom in/out based on scroll direction
+            zoom_factor = 1.1
+            if event.step > 0:
+                self.distance /= zoom_factor  # Zoom in
+            else:
+                self.distance *= zoom_factor  # Zoom out
+                
+            # Limit zoom range
+            self.distance = max(5, min(50, self.distance))
+            
+            # Update 3D view limits based on distance
+            self.update_3d_zoom()
+            self.canvas_3d.draw_idle()
+            
+    def update_3d_zoom(self):
+        """Update 3D plot limits based on zoom distance"""
+        # Get current center point
+        length = self.get_float_value(self.length_var) if hasattr(self, 'length_var') else 6
+        width = self.get_float_value(self.width_var) if hasattr(self, 'width_var') else 2.5
+        pontoon_width = self.get_float_value(self.pontoon_width_var) if hasattr(self, 'pontoon_width_var') else 0.4
+        
+        center_x = length / 2
+        center_y = width / 2
+        
+        # Calculate view range based on distance
+        range_factor = self.distance / 10
+        x_range = length * range_factor
+        y_range = (width + 2 * pontoon_width) * range_factor
+        z_range = max(length, width) * range_factor
+        
+        self.ax_3d.set_xlim(center_x - x_range/2, center_x + x_range/2)
+        self.ax_3d.set_ylim(center_y - y_range/2, center_y + y_range/2)
+        self.ax_3d.set_zlim(-1, z_range - 1)
+        
+    def reset_3d_view(self):
+        """Reset 3D view to default angle and zoom"""
+        self.elevation = 20
+        self.azimuth = -60
+        self.distance = 10
+        self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+        self.update_3d_zoom()
+        self.canvas_3d.draw()
+        
+    def top_view(self):
+        """Set 3D view to top-down perspective"""
+        self.elevation = 90
+        self.azimuth = -90
+        self.distance = 8
+        self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+        self.update_3d_zoom()
+        self.canvas_3d.draw()
+        
+    def side_view(self):
+        """Set 3D view to side perspective"""
+        self.elevation = 0
+        self.azimuth = 0
+        self.distance = 10
+        self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+        self.update_3d_zoom()
+        self.canvas_3d.draw()
+        
+    def front_view(self):
+        """Set 3D view to front perspective"""
+        self.elevation = 0
+        self.azimuth = -90
+        self.distance = 10
+        self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+        self.update_3d_zoom()
+        self.canvas_3d.draw()
+        
+    def get_float_value(self, var):
+        try:
+            value = float(var.get())
+            return max(0.001, value)  # Prevent zero values that cause division errors
+        except ValueError:
+            return 0.001  # Default safe value
+            
+    def calculate(self):
+        try:
+            # Get input values
+            length = self.get_float_value(self.length_var)
+            width = self.get_float_value(self.width_var)
+            height = self.get_float_value(self.height_var)
+            weight = self.get_float_value(self.weight_var)
+            
+            pontoon_length = self.get_float_value(self.pontoon_length_var)
+            pontoon_width = self.get_float_value(self.pontoon_width_var)
+            pontoon_height = self.get_float_value(self.pontoon_height_var)
+            pontoon_number = int(self.get_float_value(self.pontoon_number_var))  # Convert to int
+            
+            # Calculate basic parameters
+            house_area = length * width
+            pontoon_area = pontoon_number * pontoon_length * pontoon_width
+            total_area = house_area + pontoon_area
+            
+            # Draft calculation - fixed to prevent division by zero
+            required_displacement = weight / WATER_DENSITY
+            if total_area > 0:
+                draft = required_displacement / total_area
+            else:
+                draft = required_displacement / house_area if house_area > 0 else 0.1
+            
+            # Center of mass (more realistic for floating house)
+            com_x = length / 2
+            com_y = width / 2
+            com_z = height * 0.6  # CoM typically at 60% of height for houses
+            
+            # Buoyancy calculations - fixed volume calculations
+            house_displacement = house_area * draft
+            pontoon_submerged_height = min(draft, pontoon_height)
+            pontoon_displacement = pontoon_number * pontoon_length * pontoon_width * pontoon_submerged_height
+            total_displacement = house_displacement + pontoon_displacement
+            
+            buoyant_force = total_displacement * WATER_DENSITY * GRAVITY
+            weight_force = weight * GRAVITY
+            
+            # Stability calculations - corrected for pontoon positioning
+            # Total width includes pontoons extending outward beyond house width
+            total_width_with_pontoons = width + 2 * pontoon_width  # Pontoons extend outward
+            total_length_with_pontoons = length  # Pontoons extend inward, so length unchanged
+            
+            gm = self.calculate_metacentric_height(length, width, draft, com_z, pontoon_number)
+            
+            # Improved max safe angle calculation
+            if gm > 0:
+                # More conservative approach for floating houses
+                max_safe_angle = min(25.0, 45 * gm / (gm + 0.5))  # Better scaling
+            else:
+                max_safe_angle = 0  # Unstable if GM negative
+            
+            # Wind resistance calculations - fixed
+            frontal_area = height * width
+            side_area = height * length
+            wind_lever_arm = com_z
+            max_wind_speed = self.calculate_max_wind_speed(gm, frontal_area, wind_lever_arm)
+            max_side_wind_speed = self.calculate_max_side_wind_speed(gm, side_area, wind_lever_arm)
+            
+            # Wave height calculation
+            max_wave_height = self.calculate_max_wave_height(gm, total_width_with_pontoons)
+            
+            # Update results
+            self.update_results(draft, com_x, com_y, com_z, house_displacement, pontoon_displacement,
+                              buoyant_force, weight_force, max_safe_angle, max_wind_speed, max_wave_height, 
+                              gm, max_side_wind_speed, pontoon_number)
+            
+            # Update visualizations
+            self.update_3d_visualization(length, width, height, pontoon_length, pontoon_width, 
+                                       pontoon_height, draft, com_x, com_y, com_z, pontoon_number)
+            self.update_curves(gm, max_safe_angle)
+            
+        except Exception as e:
+            self.result_text.delete("1.0", tk.END)
+            self.result_text.insert(tk.END, f"Error in calculation: {str(e)}\n\nPlease check input values.")
+            
+    def calculate_metacentric_height(self, length, width, draft, com_z, pontoon_number):
+        try:
+            # Calculate waterplane moment of inertia with correct pontoon positioning
+            # House waterplane inertia (about centerline)
+            house_I_longitudinal = (width * length**3) / 12
+            house_I_transverse = (length * width**3) / 12
+            
+            # Pontoon contribution to inertia
+            # Pontoons extend inward (length direction) and outward (width direction)
+            pontoon_length = self.get_float_value(self.pontoon_length_var)
+            pontoon_width = self.get_float_value(self.pontoon_width_var)
+            
+            pontoon_I_own = pontoon_number * (pontoon_width * pontoon_length**3) / 12
+            
+            # Parallel axis theorem for pontoons positioned at corners
+            # Distance from centerline for transverse stability (most critical)
+            if pontoon_number >= 4:
+                # Pontoons at corners - distance to width centerline  
+                distance_to_centerline = width/2 + pontoon_width/2
+            elif pontoon_number == 2:
+                # Pontoons on left and right sides
+                distance_to_centerline = width/2 + pontoon_width/2
+            else:
+                distance_to_centerline = width/2 + pontoon_width/2
+            
+            # Total pontoon area
+            total_pontoon_area = pontoon_number * pontoon_length * pontoon_width
+            pontoon_I_parallel = total_pontoon_area * distance_to_centerline**2
+            
+            # Total transverse inertia (critical for roll stability)
+            total_I = house_I_transverse + pontoon_I_own + pontoon_I_parallel
+            
+            # Total displaced volume
+            house_volume = length * width * draft
+            pontoon_submerged_height = min(draft, self.get_float_value(self.pontoon_height_var))
+            pontoon_volume = pontoon_number * pontoon_length * pontoon_width * pontoon_submerged_height
+            total_volume = house_volume + pontoon_volume
+            
+            if total_volume > 0:
+                # Center of buoyancy height (volume-weighted average)
+                house_kb = draft / 2
+                pontoon_kb = pontoon_submerged_height / 2 - self.get_float_value(self.pontoon_height_var)
+                
+                KB = (house_volume * house_kb + pontoon_volume * pontoon_kb) / total_volume
+                BM = total_I / total_volume  # Metacentric radius
+                KM = KB + BM  # Metacentric height from keel
+                KG = com_z  # Center of gravity height
+                GM = KM - KG  # Metacentric height
+            else:
+                GM = 0
+            
+            return GM
+        except Exception as e:
+            return 0.1  # Safe default value
+        
+    def calculate_max_wind_speed(self, gm, frontal_area, lever_arm):
+        try:
+            if gm <= 0 or frontal_area <= 0 or lever_arm <= 0:
+                return 0
+            # Improved wind force calculation
+            righting_moment = gm * 9810  # N⋅m per radian of heel
+            max_wind_force = righting_moment / lever_arm  # Maximum wind force
+            Cd = 1.2  # Drag coefficient for rectangular shape
+            max_wind_speed = math.sqrt(2 * max_wind_force / (AIR_DENSITY * Cd * frontal_area))
+            return min(max_wind_speed, 50)  # Cap at reasonable value
+        except:
+            return 0
+       
+    def calculate_max_side_wind_speed(self, gm, side_area, lever_arm):
+        try:
+            if gm <= 0 or side_area <= 0 or lever_arm <= 0:
+                return 0
+            # Fixed variable name and calculation
+            righting_moment = gm * 9810  # N⋅m per radian
+            max_side_wind_force = righting_moment / lever_arm
+            Cd = 1.2
+            max_side_wind_speed = math.sqrt(2 * max_side_wind_force / (AIR_DENSITY * Cd * side_area))
+            return min(max_side_wind_speed, 50)
+        except:
+            return 0
+        
+    def calculate_max_wave_height(self, gm, width):
+        try:
+            if gm <= 0 or width <= 0:
+                return 0
+            # Improved wave height calculation
+            return min(gm * width / 3, 2.5)  # More conservative limit
+        except:
+            return 0
+        
+    def update_results(self, draft, com_x, com_y, com_z, house_disp, pontoon_disp, 
+                      buoyant_force, weight_force, max_angle, max_wind, max_wave, gm, max_side_wind, pontoon_num):
+        self.result_text.delete("1.0", tk.END)
+        
+        # Safety assessment
+        safety_buoyancy = "✓ Safe" if buoyant_force > weight_force * 1.1 else "⚠ Marginal" if buoyant_force > weight_force else "❌ UNSAFE"
+        stability_status = ("✓ Excellent" if gm > 1.0 else 
+                          "✓ Good" if gm > 0.6 else 
+                          "⚠ Poor" if gm > 0.2 else 
+                          "❌ UNSTABLE")
+        
+        results = f"""FLOATING HOUSE STABILITY ANALYSIS
+{'='*60}
+
+BASIC PARAMETERS:
+Pontoons: {pontoon_num} units
+Draft (waterline): {draft:.3f} m
+House displacement: {house_disp:.2f} m³
+Pontoon displacement: {pontoon_disp:.2f} m³
+Total displacement: {house_disp + pontoon_disp:.2f} m³
+
+CENTER OF MASS:
+X: {com_x:.2f} m  Y: {com_y:.2f} m  Z: {com_z:.2f} m
+
+FORCE BALANCE:
+Weight: {weight_force/1000:.1f} kN
+Buoyancy: {buoyant_force/1000:.1f} kN
+Net force: {(buoyant_force - weight_force)/1000:.1f} kN
+Status: {safety_buoyancy}
+
+STABILITY METRICS:
+Metacentric height (GM): {gm:.3f} m
+Status: {stability_status}
+Max safe heel angle: {max_angle:.1f}°
+Max frontal wind: {max_wind:.1f} m/s
+Max side wind: {max_side_wind:.1f} m/s
+Max wave height: {max_wave:.1f} m
+
+RECOMMENDATIONS:
+• {stability_status} stability
+• {'Wind resistance adequate' if min(max_wind, max_side_wind) > 12 else 'Consider wind protection'}
+• {'Wave handling good' if max_wave > 1.0 else 'Limited to calm waters'}
+• {'Add more/larger pontoons' if gm < 0.6 else 'Design is seaworthy'}
+
+NOTES:
+- GM > 0.6m recommended for floating houses
+- Heel angles > 15° uncomfortable for occupants
+- Values assume calm water conditions
+"""
+        
+        self.result_text.insert(tk.END, results)
+        
+    def update_3d_visualization(self, length, width, height, p_length, p_width, p_height, 
+                               draft, com_x, com_y, com_z, pontoon_num):
+        self.ax_3d.clear()
+        
+        # Draw house
+        self.ax_3d.bar3d(0, 0, 0, length, width, height, 
+                        color='lightblue', alpha=0.7, edgecolor='navy')
+        
+        # Draw pontoons - positioned at house corners
+        # Length extends inward along house length direction (toward center)
+        # Width extends outward beyond house width
+        if p_length > 0 and p_width > 0 and p_height > 0 and pontoon_num > 0:
+            if pontoon_num >= 4:
+                pontoon_positions = [
+                    # Corner positions: (x, y, z)
+                    # Front-left corner: extends inward (length) and outward left (width)
+                    (0, -p_width, -p_height),
+                    # Front-right corner: extends inward (length) and outward right (width)
+                    (0, width, -p_height),
+                    # Rear-left corner: extends inward (length) and outward left (width)
+                    (length - p_length, -p_width, -p_height),
+                    # Rear-right corner: extends inward (length) and outward right (width)
+                    (length - p_length, width, -p_height)
+                ]
+            elif pontoon_num == 2:
+                # Two pontoons on left and right sides
+                pontoon_positions = [
+                    (length/2 - p_length/2, -p_width, -p_height),  # Left side
+                    (length/2 - p_length/2, width, -p_height),     # Right side
+                ]
+            else:
+                # Single pontoon at front-left corner
+                pontoon_positions = [(0, -p_width, -p_height)]
+            
+            # Draw each pontoon
+            for i, (px, py, pz) in enumerate(pontoon_positions[:pontoon_num]):
+                self.ax_3d.bar3d(px, py, pz, p_length, p_width, p_height,
+                               color='orange', alpha=0.8, edgecolor='darkorange')
+        
+        # Draw waterline - extend to include pontoons
+        pontoon_extension = p_width if p_width > 0 else 0
+        margin = 0.2
+        wl_x = [-margin, length + margin, length + margin, -margin, -margin]
+        wl_y = [-pontoon_extension - margin, -pontoon_extension - margin, 
+                width + pontoon_extension + margin, width + pontoon_extension + margin, 
+                -pontoon_extension - margin]
+        wl_z = [draft] * 5
+        self.ax_3d.plot(wl_x, wl_y, wl_z, color='blue', linewidth=3, label='Waterline')
+        
+        # Draw center of mass
+        self.ax_3d.scatter(com_x, com_y, com_z, color='red', s=100, marker='X', label='Center of Mass')
+        
+        # Set view angle and zoom
+        self.ax_3d.view_init(elev=self.elevation, azim=self.azimuth)
+        
+        # Update zoom based on current distance
+        self.update_3d_zoom()
+        
+        self.ax_3d.set_xlabel('Length (m)')
+        self.ax_3d.set_ylabel('Width (m)')
+        self.ax_3d.set_zlabel('Height (m)')
+        self.ax_3d.set_title('Floating House Configuration\n(Click and drag to rotate, scroll to zoom)')
+        self.ax_3d.legend()
+        
+        self.canvas_3d.draw()
+        
+    def update_curves(self, gm, max_safe_angle):
+        # GZ Curve - improved
+        self.ax_gz.clear()
+        angles = np.linspace(0, 45, 100)
+        gz_values = []
+        
+        for angle_deg in angles:
+            angle_rad = math.radians(angle_deg)
+            if gm > 0:
+                # More realistic GZ curve with damping at large angles
+                base_gz = gm * math.sin(angle_rad)
+                damping = 1 - (angle_deg / 60)**2  # Reduces at high angles
+                gz = base_gz * max(0, damping)
+            else:
+                gz = 0
+            gz_values.append(gz)
+            
+        self.ax_gz.plot(angles, gz_values, 'b-', linewidth=2, label='GZ Curve')
+        self.ax_gz.axvline(x=max_safe_angle, color='r', linestyle='--', 
+                          label=f'Max Safe: {max_safe_angle:.1f}°')
+        self.ax_gz.axvline(x=15, color='orange', linestyle=':', alpha=0.7,
+                          label='Comfort limit (15°)')
+        self.ax_gz.set_xlabel('Heel Angle (degrees)')
+        self.ax_gz.set_ylabel('GZ (Righting Arm) (m)')
+        self.ax_gz.set_title('Stability Curve')
+        self.ax_gz.grid(True, alpha=0.3)
+        self.ax_gz.legend()
+        self.ax_gz.set_ylim(bottom=0)
+        
+        # Wave response - improved
+        self.ax_wave.clear()
+        wave_heights = np.linspace(0, 3, 100)
+        stability_margin = []
+        
+        for wave_h in wave_heights:
+            # Improved wave-induced angle calculation
+            wave_angle = wave_h * 8 * (1 + wave_h/3)  # Non-linear response
+            margin = max(0, max_safe_angle - wave_angle)
+            stability_margin.append(margin)
+            
+        self.ax_wave.plot(wave_heights, stability_margin, 'g-', linewidth=2, label='Stability Margin')
+        self.ax_wave.axhline(y=0, color='r', linestyle='--', label='Safety Limit')
+        self.ax_wave.fill_between(wave_heights, stability_margin, alpha=0.3, color='green')
+        self.ax_wave.set_xlabel('Wave Height (m)')
+        self.ax_wave.set_ylabel('Safety Margin (degrees)')
+        self.ax_wave.set_title('Wave Height vs Stability')
+        self.ax_wave.grid(True, alpha=0.3)
+        self.ax_wave.legend()
+        
+        self.canvas_curves.draw()
+
+def main():
+    root = tk.Tk()
+    app = FloatingHouseCalculator(root)
+    
+    # Initial calculation
+    app.calculate()
+    
+    root.mainloop()
+
+if __name__ == "__main__":
+    main()
